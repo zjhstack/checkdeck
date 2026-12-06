@@ -1,0 +1,9 @@
+# 依赖与产物
+node_modules/
+dist/
+src-tauri/target/
+
+# 系统与本地配置
+*.local
+.DS_Store
+Thumbs.db

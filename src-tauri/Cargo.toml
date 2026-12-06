@@ -1,0 +1,28 @@
+[package]
+name = "checkdeck"
+version = "1.2.1"
+description = "CheckDeck 打卡 —— 日/周/月自动重置的搬砖打卡本"
+authors = ["CheckDeck"]
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "checkdeck_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# ★ 与 BrickDeck 同一坑：不显式声明 custom-protocol，`cargo build --release`
+#   出来的是 dev 二进制（前端资源不嵌进 exe，运行时去连 localhost:5174 → 白屏）。
+#   正确用法：cargo build --release --features custom-protocol
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# SQLite：bundled 自带 C 源码，不依赖系统库，换机也能编。
+# 只要单机打卡，不需要 WAL 之外的任何东西。
+rusqlite = { version = "0.32", features = ["bundled"] }

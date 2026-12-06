@@ -1,0 +1,1848 @@
+/* CheckDeck · 打卡本
+ *
+ * 视觉体系：
+ *   1. 底色是近黑的墨蓝，两团冷色氛围光从顶部两侧渗下来 —— 长时间挂在游戏旁边不刺眼。
+ *   2. 左侧游戏栏 + 右侧内容区，是因为 28 个游戏横着排会挤出屏幕，
+ *      而"我这只号今天还差什么"必须能一眼扫完，不能靠横向拖动找。
+ *   3. 每个角色一种固定色（theme.ts），18 个号才不是一堆一样的灰豆子。
+ *   4. 不用全屏 backdrop-filter（那条路在 BrickDeck 上已实测掉帧），
+ *      毛玻璃只做在单张卡上且幅度很小。
+ */
+
+:root {
+  --bg0: #05080f;
+  --bg1: #0a1020;
+  --bg2: #111a2e;
+  --panel: rgba(15, 22, 39, 0.66);
+  --line: hsl(215 30% 70% / 0.11);
+  --line-2: hsl(215 30% 70% / 0.18);
+  --txt: #f1f5ff;
+  --dim: #aebbd4;
+  /* 次级文字提亮：原来 #6b7a94 在近黑底上只有 ~3.6:1，
+     区服名 / 计入数这些高频信息读起来发糊。 */
+  --dim2: #8998b4;
+  --cyan: hsl(187 88% 62%);
+  --violet: hsl(262 88% 74%);
+  --green: hsl(152 72% 58%);
+  --amber: hsl(38 92% 64%);
+  --red: hsl(355 84% 68%);
+  --violet-soft: hsl(262 88% 80%);
+  --r: 16px;
+  /* 字号 / 间距统一阶梯：原来各处 10.5 / 11 / 11.5 / 12 混用，
+     同层级信息看着像两个权重。新控件一律用这里的档位。 */
+  --fs-xs: 10.5px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --fs-xl: 18px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+
+  color-scheme: dark;
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--txt);
+  background: var(--bg0);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  /* 内嵌 SVG 纹理当背景图：细网格 + 两颗微光点，透明度 ~5%，
+     无外部文件、无网络请求、无额外合成层 —— 只给底色加一点层次，
+     不抢文字对比度，也不会像全屏照片那样拖慢滚动。 */
+  background:
+    url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='180'%20height='180'%20viewBox='0%200%20180%20180'%3E%3Cg%20stroke='%238fb6ff'%20stroke-opacity='0.05'%20stroke-width='1'%20fill='none'%3E%3Cpath%20d='M0%2045H180M0%2090H180M0%20135H180M45%200V180M90%200V180M135%200V180'/%3E%3C/g%3E%3Ccircle%20cx='28'%20cy='32'%20r='1.2'%20fill='%23bcdcff'%20fill-opacity='0.2'/%3E%3Ccircle%20cx='151'%20cy='121'%20r='1'%20fill='%23d2c4ff'%20fill-opacity='0.18'/%3E%3C/svg%3E") repeat,
+    radial-gradient(900px 520px at 6% -8%, hsl(187 90% 50% / 0.13), transparent 62%),
+    radial-gradient(760px 460px at 96% -4%, hsl(262 90% 62% / 0.13), transparent 60%),
+    radial-gradient(1200px 800px at 50% 120%, hsl(215 60% 40% / 0.10), transparent 58%),
+    linear-gradient(180deg, var(--bg1), var(--bg0) 62%);
+  overflow: hidden;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+code {
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.9em;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: hsl(215 30% 70% / 0.1);
+  color: var(--dim);
+}
+
+/* ─────────── 骨架 ─────────── */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 20px 12px;
+  flex: none;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.brand-mark {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  font-size: 21px;
+  font-weight: 900;
+  color: #04121a;
+  background: linear-gradient(140deg, var(--cyan), var(--violet));
+  box-shadow: 0 8px 22px hsl(190 90% 50% / 0.3), inset 0 1px 0 hsl(0 0% 100% / 0.4);
+}
+
+.brand-txt {
+  min-width: 0;
+}
+
+.brand-name {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  line-height: 1.25;
+}
+
+.brand-sub {
+  font-size: 11.5px;
+  color: var(--dim2);
+  letter-spacing: 0.2px;
+}
+
+.top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.today-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 13px 5px 11px;
+  border-radius: 999px;
+  border: 1px solid hsl(152 72% 58% / 0.22);
+  background: hsl(152 72% 45% / 0.08);
+}
+
+.ts-label {
+  font-size: 11.5px;
+  color: var(--dim2);
+}
+
+.ts-num {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
+}
+
+.ts-num i {
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dim2);
+}
+
+.today {
+  font-size: 12.5px;
+  color: var(--dim);
+  padding: 6px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: hsl(215 40% 20% / 0.4);
+}
+
+/* ─────────── 左右分栏 ─────────── */
+
+.shell {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  gap: 0;
+}
+
+/* ─────────── 左侧游戏栏 ─────────── */
+
+.rail {
+  flex: none;
+  width: 236px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 4px 10px 8px 14px;
+  border-right: 1px solid var(--line);
+}
+
+.rail-hd {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 6px 9px;
+  font-size: 11.5px;
+  letter-spacing: 1.2px;
+  color: var(--dim2);
+  text-transform: uppercase;
+}
+
+.rail-n {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--dim);
+  padding: 0 6px;
+  border-radius: 999px;
+  background: hsl(215 30% 70% / 0.12);
+  letter-spacing: 0;
+}
+
+.rail-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 4px;
+  scrollbar-width: thin;
+}
+
+.rail-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.rail-list::-webkit-scrollbar-thumb {
+  background: hsl(215 30% 70% / 0.16);
+  border-radius: 99px;
+}
+
+.gcard {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px 9px 9px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.gcard:hover {
+  background: hsl(215 40% 30% / 0.24);
+}
+
+.gcard.on {
+  background: linear-gradient(
+    100deg,
+    hsl(187 90% 50% / 0.16),
+    hsl(262 90% 62% / 0.08) 60%,
+    transparent
+  );
+  border-color: hsl(187 90% 55% / 0.22);
+}
+
+.gcard.on::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--cyan), var(--violet));
+  box-shadow: 0 0 10px hsl(187 90% 55% / 0.7);
+}
+
+.gmark {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 800;
+  border: 1px solid hsl(215 30% 70% / 0.1);
+}
+
+.gbody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gname {
+  font-size: 13.5px;
+  font-weight: 620;
+  color: hsl(215 26% 70%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+
+.gcard.on .gname {
+  color: var(--txt);
+  font-weight: 720;
+}
+
+.gsub {
+  font-size: 11px;
+  color: var(--dim2);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gbar {
+  display: block;
+  height: 2px;
+  border-radius: 99px;
+  background: hsl(215 30% 70% / 0.13);
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.gbar > i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--cyan), var(--green));
+  transition: width 0.3s ease;
+}
+
+.gcard.full .gsub {
+  color: var(--green);
+}
+
+.rail-empty {
+  padding: 26px 10px;
+  font-size: 12.5px;
+  color: var(--dim2);
+  text-align: center;
+  line-height: 1.8;
+}
+
+.rail-add {
+  flex: none;
+  margin-top: 8px;
+  padding: 9px;
+  border-radius: 11px;
+  border: 1px dashed hsl(215 30% 70% / 0.2);
+  background: transparent;
+  color: var(--dim2);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.rail-add:hover {
+  color: var(--cyan);
+  border-color: hsl(187 88% 62% / 0.45);
+  background: hsl(187 88% 62% / 0.05);
+}
+
+/* ─────────── 主区 ─────────── */
+
+.body {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 2px 22px 24px 20px;
+  scrollbar-width: thin;
+}
+
+.body::-webkit-scrollbar {
+  width: 9px;
+}
+
+.body::-webkit-scrollbar-thumb {
+  background: hsl(215 30% 70% / 0.16);
+  border-radius: 99px;
+}
+
+/* ─────────── Hero ─────────── */
+
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 16px 20px 16px 22px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(420px 200px at 0% 0%, hsl(187 90% 50% / 0.13), transparent 70%),
+    radial-gradient(380px 200px at 100% 100%, hsl(262 90% 62% / 0.12), transparent 70%),
+    linear-gradient(160deg, hsl(220 45% 16% / 0.85), hsl(222 45% 11% / 0.85));
+  margin-bottom: 10px;
+}
+
+.hero-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.hero-kicker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  letter-spacing: 0.6px;
+  color: var(--dim2);
+  margin-bottom: 3px;
+}
+
+.kicker-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.hero-title {
+  margin: 0 0 12px;
+  font-size: 25px;
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+  background: linear-gradient(100deg, #ffffff 20%, hsl(187 90% 78%) 62%, hsl(262 90% 82%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cycle-tabs {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: hsl(222 50% 8% / 0.66);
+  border: 1px solid var(--line);
+}
+
+.cycle {
+  border: 0;
+  background: transparent;
+  color: var(--dim2);
+  padding: 5px 15px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.cycle:hover {
+  color: var(--txt);
+  background: hsl(215 40% 60% / 0.1);
+}
+
+.cycle.on {
+  color: var(--txt);
+  font-weight: 800;
+  background: hsl(215 45% 30% / 0.55);
+  box-shadow: inset 0 0 0 1px currentColor, 0 2px 10px hsl(220 60% 4% / 0.5);
+}
+
+.hero-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.ring {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  display: grid;
+  place-items: center;
+}
+
+.ring svg {
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(0 0 7px hsl(200 90% 60% / 0.35));
+}
+
+.ring-txt {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 1px;
+}
+
+.ring-txt b {
+  font-size: 21px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.ring-txt span {
+  font-size: 10px;
+  color: var(--dim2);
+  font-weight: 700;
+}
+
+.hero-count {
+  font-size: 11.5px;
+  color: var(--dim2);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-count b {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hint-line {
+  font-size: 11.5px;
+  color: var(--dim2);
+  margin: 0 0 13px 4px;
+}
+
+.hint-sep {
+  margin: 0 6px;
+  opacity: 0.45;
+}
+
+/* ─────────── 批量入口 ───────────
+   只有两个方向，且都限定在「当前通行证 · 当前区服」里的那几个角色：
+   横向 = 角色旁的 ⇢（该角色全部项），竖向 = 区服行尾的 n/m 数字（本区服整列）。
+   没有跨账号跨区服的"整表全选" —— 那会顺手改掉别的号的记录。 */
+.bulkbar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: -3px 0 12px 2px;
+  min-height: 28px;
+  padding-top: 4px;
+}
+
+.bb-label {
+  flex: none;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--dim2);
+}
+
+.bb-tip {
+  font-size: var(--fs-xs);
+  color: var(--dim2);
+  line-height: 1.55;
+}
+
+.bb-tip b {
+  font-weight: 700;
+  color: hsl(215 34% 82%);
+}
+
+.bb-key {
+  padding: 0 3px;
+  border: 1px dashed hsl(215 30% 70% / 0.28);
+  border-radius: 5px;
+  color: var(--cyan);
+}
+
+
+/* ─────────── 打卡卡 ─────────── */
+
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.card {
+  position: relative;
+  border: 1px solid hsl(215 30% 70% / 0.14);
+  border-radius: var(--r);
+  background:
+    linear-gradient(165deg, hsl(220 42% 19% / 0.8), hsl(222 45% 12% / 0.8));
+  box-shadow: inset 0 1px 0 hsl(215 40% 80% / 0.04);
+  padding: 12px 15px 13px 17px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.card:hover {
+  border-color: var(--line-2);
+  transform: translateY(-1px);
+}
+
+.card.done {
+  border-color: hsl(152 72% 58% / 0.32);
+  box-shadow: 0 4px 22px hsl(152 72% 45% / 0.1), inset 0 1px 0 hsl(152 72% 58% / 0.1);
+}
+
+.card-edge {
+  position: absolute;
+  left: 0;
+  top: 13px;
+  bottom: 13px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent, var(--dim2));
+  opacity: 0.75;
+}
+
+.card.done .card-edge {
+  background: var(--green);
+  opacity: 1;
+  box-shadow: 0 0 10px hsl(152 72% 50% / 0.5);
+}
+
+.card-hd {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+.cno {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: hsl(215 30% 68%);
+  letter-spacing: 0.5px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: hsl(215 30% 70% / 0.09);
+}
+
+.cname {
+  font-size: 14px;
+  font-weight: 650;
+  color: #dbe4f8;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: hsl(152 80% 82%);
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: hsl(152 72% 45% / 0.18);
+  border: 1px solid hsl(152 72% 58% / 0.25);
+}
+
+.ccount {
+  flex: none;
+  font-size: 12px;
+  color: var(--dim2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 卡片头的小进度条：把"0/18"这个数字变成能一眼扫的进度 */
+.cprog {
+  flex: none;
+  width: 88px;
+  height: 5px;
+  border-radius: 99px;
+  background: hsl(215 30% 70% / 0.14);
+  overflow: hidden;
+  margin-left: 4px;
+}
+
+.cprog > i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--cyan), var(--green));
+  transition: width 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.card.done .cprog > i {
+  box-shadow: 0 0 8px hsl(152 72% 55% / 0.6);
+}
+
+.ccount b {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--dim);
+}
+
+.card.done .ccount b {
+  color: var(--green);
+}
+
+/* 两级分组：通行证 → 区服 → 角色。
+   授权码按通行证通用，所以码只在第一行出现一次；
+   区服是第二层，一区一行 —— 1002 有三个区，一眼能看出这号在哪。 */
+.pgroups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 网格而不是嵌套 div：单区服的通行证只占一行，1002 那种占三行，
+   各列（号 / 码 / 区服 / 角色 / 该区服完成数）在所有组之间自动对齐。 */
+.pgroup {
+  display: grid;
+  grid-template-columns: 38px 56px 72px minmax(0, 1fr) 62px 44px;
+  column-gap: 6px;
+  row-gap: 5px;
+  align-items: center;
+}
+
+/* 区服行尾：n/m 就是这一列的开关。
+   点它 = 本区服这几个角色 × 当前这一项；一个角色的区服没有"列"，就退化成普通文字。 */
+.srv-stat,
+.srv-stat-static {
+  justify-self: end;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim2);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.srv-stat {
+  border: 1px dashed hsl(215 30% 70% / 0.42);
+  border-radius: 6px;
+  background: hsl(215 30% 70% / 0.06);
+  color: var(--dim);
+  padding: 0 5px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.srv-stat .caret {
+  font-size: 9px;
+  opacity: 0.75;
+  margin-left: 2px;
+}
+
+.srv-stat:hover {
+  color: var(--cyan);
+  border-style: solid;
+  border-color: hsl(187 88% 62% / 0.55);
+  background: hsl(187 88% 52% / 0.12);
+}
+
+.srv-stat.half {
+  color: hsl(187 60% 72%);
+}
+
+.srv-stat.full,
+.srv-stat-static.full {
+  color: var(--green);
+  font-weight: 700;
+}
+
+.srv-stat.full {
+  border-style: solid;
+  border-color: hsl(152 72% 58% / 0.45);
+  background: hsl(152 72% 45% / 0.12);
+}
+
+
+/* 月卡剩余：数字等宽，色阶和事件倒计时一致（青 → 琥珀 → 红 → 灰） */
+.mc-mini {
+  justify-self: end;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  padding: 0 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  opacity: 0.85;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.mc-mini:hover {
+  opacity: 1;
+  background: hsl(215 40% 70% / 0.12);
+}
+
+.mc-mini.add {
+  color: var(--dim2);
+  border-style: dashed;
+  font-weight: 600;
+  font-size: 10px;
+}
+
+.mc-mini.cyan {
+  color: var(--cyan);
+}
+.mc-mini.amber {
+  color: var(--amber);
+}
+.mc-mini.red {
+  color: var(--red);
+}
+.mc-mini.gray {
+  color: var(--dim2);
+}
+
+.pp-code {
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4px;
+  color: hsl(215 34% 82%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pp-key-cell {
+  display: flex;
+}
+
+/* 打卡页那一列要撑满 58px 固定列宽；设置页里的同名按钮按内容宽即可 ——
+   之前 width:100% 把设置页的整行都吃掉了，通行证号被挤得看不见。 */
+.pp-key-cell .pp-key {
+  width: 100%;
+}
+
+.pp-key {
+  flex: none;
+  border: 1px solid hsl(38 92% 64% / 0.32);
+  background: hsl(38 92% 64% / 0.11);
+  color: hsl(38 92% 74%);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 0 7px;
+  border-radius: 5px;
+  cursor: pointer;
+  letter-spacing: 0.2px;
+  line-height: 1.6;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.pp-key:hover {
+  background: hsl(38 92% 64% / 0.22);
+  border-color: hsl(38 92% 64% / 0.55);
+}
+
+/* 未填 = 虚线暗色 + 「填授权码」，一眼看出这里还空着、可以点 */
+.pp-key.empty {
+  color: hsl(215 30% 62%);
+  border-style: dashed;
+  border-color: hsl(215 30% 70% / 0.26);
+  background: transparent;
+  font-size: 9px;
+  letter-spacing: 0;
+}
+
+.pp-key.empty:hover {
+  color: var(--cyan);
+  border-color: hsl(187 88% 62% / 0.5);
+  background: hsl(187 88% 62% / 0.06);
+}
+
+.pp-key.ok {
+  color: hsl(152 80% 78%);
+  border-color: hsl(152 72% 58% / 0.45);
+  background: hsl(152 72% 45% / 0.16);
+}
+
+.srv-name {
+  font-size: 10.5px;
+  color: var(--dim2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acct-chars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.char {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  /* 不按内容宽度排队（3 个号只占 260px，右边空半张卡），也不拉到 150px
+     变成纯色块。给一个中间值，三个号刚好铺满四分之三，剩下的留给完成计数。 */
+  flex: 0 1 auto;
+  min-width: 92px;
+  max-width: 134px;
+  justify-content: flex-start;
+  border: 1px solid var(--tl);
+  background: var(--tb);
+  color: var(--tc);
+  border-radius: 8px;
+  padding: 5px 9px 5px 6px;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: all 0.14s ease;
+  user-select: none;
+}
+
+.char:hover {
+  border-color: var(--tc);
+  transform: translateY(-1px);
+}
+
+.char:active {
+  transform: translateY(0);
+}
+
+.cbox {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 900;
+  font-style: normal;
+  color: transparent;
+  background: hsl(215 30% 70% / 0.09);
+  border: 1px solid hsl(215 30% 70% / 0.18);
+  transition: all 0.14s ease;
+}
+
+.cname-s {
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.char.on {
+  color: var(--to);
+  font-weight: 800;
+  background: var(--tf);
+  border-color: transparent;
+  box-shadow: var(--tg);
+}
+
+.char.on .cbox {
+  color: var(--to);
+  background: hsl(0 0% 100% / 0.78);
+  border-color: transparent;
+}
+
+/* 角色按钮 + 整行入口共用一格：⇢ 只在第一张卡出现，
+   不随每张卡重复占宽，也避免和相邻角色按钮叠在一起。 */
+.char-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.row-all {
+  flex: none;
+  width: 22px;
+  height: 18px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1px dashed hsl(187 88% 62% / 0.34);
+  background: transparent;
+  color: var(--dim);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.8;
+  transition: all 0.15s ease;
+}
+
+.char-slot:hover .row-all,
+.row-all.on {
+  opacity: 1;
+}
+
+.row-all:hover {
+  color: var(--cyan);
+  border-style: solid;
+  border-color: var(--cyan);
+  background: hsl(187 88% 52% / 0.14);
+}
+
+.row-all.on {
+  color: var(--green);
+  border-style: solid;
+  border-color: hsl(152 72% 58% / 0.5);
+  background: hsl(152 72% 45% / 0.12);
+}
+
+.add-line {
+  margin-top: 12px;
+  width: 100%;
+  padding: 10px;
+  border-radius: 13px;
+  border: 1px dashed hsl(215 30% 70% / 0.2);
+  background: transparent;
+  color: var(--dim2);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.add-line:hover {
+  color: var(--cyan);
+  border-color: hsl(187 88% 62% / 0.45);
+  background: hsl(187 88% 62% / 0.04);
+}
+
+/* ─────────── 空态 ─────────── */
+
+.empty-big {
+  text-align: center;
+  padding: 70px 24px;
+  color: var(--dim);
+}
+
+.empty-ico {
+  font-size: 42px;
+  color: hsl(187 88% 62% / 0.4);
+  margin-bottom: 6px;
+}
+
+.empty-big h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  color: var(--txt);
+}
+
+.empty-big p {
+  margin: 0 0 18px;
+  font-size: 13px;
+  color: var(--dim2);
+}
+
+/* ─────────── 通用按钮 ─────────── */
+
+.primary {
+  border: 0;
+  padding: 9px 18px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-weight: 750;
+  font-size: 13px;
+  color: #04121a;
+  background: linear-gradient(135deg, var(--cyan), hsl(187 92% 74%));
+  box-shadow: 0 4px 16px hsl(187 90% 50% / 0.24);
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+
+.primary:hover {
+  filter: brightness(1.07);
+}
+
+.primary:active {
+  transform: translateY(1px);
+}
+
+.primary:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  filter: none;
+}
+
+.primary.sm {
+  padding: 7px 14px;
+}
+
+.ghost {
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--dim);
+  padding: 9px 18px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.ghost:hover {
+  color: var(--txt);
+  border-color: hsl(215 30% 70% / 0.3);
+}
+
+.mini {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--dim2);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 12.5px;
+  transition: all 0.15s ease;
+}
+
+.mini:hover {
+  color: var(--cyan);
+  border-color: hsl(187 88% 62% / 0.4);
+}
+
+.mini.danger:hover {
+  color: var(--red);
+  border-color: hsl(355 84% 68% / 0.45);
+}
+
+/* ─────────── 事件 ─────────── */
+
+.events {
+  max-width: 880px;
+}
+
+.ev-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.ev-head h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.sec-label {
+  font-size: 11.5px;
+  color: var(--dim2);
+  margin: 16px 0 9px 2px;
+  letter-spacing: 0.8px;
+}
+
+.sec-label.dim {
+  opacity: 0.72;
+}
+
+.sec-label.violet {
+  color: var(--violet-soft);
+  letter-spacing: 1px;
+}
+
+/* 月卡不是"事件"，用紫色标识区分，避免和赛季倒计时混淆 */
+.ev.mc {
+  border-color: hsl(262 88% 74% / 0.26);
+}
+
+.ev.mc .ev-days b {
+  color: var(--violet-soft);
+}
+
+.ev.mc.red .ev-days b {
+  color: var(--red);
+}
+
+.ev.mc.amber .ev-days b {
+  color: var(--amber);
+}
+
+.mc-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 9px 2px 0;
+  font-size: var(--fs-xs);
+  color: var(--dim2);
+}
+
+.link {
+  border: 0;
+  background: transparent;
+  color: var(--cyan);
+  font-size: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.ev-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ev-list.past {
+  opacity: 0.6;
+}
+
+.ev {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+  background: linear-gradient(165deg, hsl(220 42% 17% / 0.7), hsl(222 45% 11% / 0.7));
+  transition: border-color 0.18s ease;
+}
+
+.ev.red {
+  border-color: hsl(355 84% 68% / 0.34);
+  background: linear-gradient(165deg, hsl(355 40% 17% / 0.55), hsl(350 40% 9% / 0.55));
+}
+
+.ev.amber {
+  border-color: hsl(38 92% 64% / 0.3);
+  background: linear-gradient(165deg, hsl(36 45% 16% / 0.5), hsl(34 45% 9% / 0.5));
+}
+
+.ev.gray {
+  opacity: 0.58;
+}
+
+.ev-days {
+  flex: none;
+  width: 66px;
+  text-align: center;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ev-days b {
+  font-size: 27px;
+  line-height: 1;
+  font-weight: 800;
+}
+
+.ev-days span {
+  font-size: 11px;
+  color: var(--dim2);
+}
+
+.ev.red .ev-days b {
+  color: var(--red);
+  text-shadow: 0 0 16px hsl(355 84% 60% / 0.5);
+}
+
+.ev.amber .ev-days b {
+  color: var(--amber);
+}
+
+.ev.cyan .ev-days b {
+  color: var(--cyan);
+}
+
+.ev-txt {
+  font-size: 11.5px;
+  color: var(--dim2);
+}
+
+.ev-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ev-title {
+  font-size: 14px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ev-sub {
+  font-size: 11.5px;
+  color: var(--dim2);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ev-game {
+  color: var(--dim);
+}
+
+.ev-note {
+  font-size: 12px;
+  color: var(--dim);
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ev-ops {
+  display: flex;
+  gap: 5px;
+  flex: none;
+}
+
+/* ─────────── 设置 ─────────── */
+
+.settings {
+  max-width: 880px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 30px;
+}
+
+.panel {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: hsl(220 42% 14% / 0.6);
+  padding: 15px 17px;
+}
+
+.panel h3 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 750;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-n {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--dim2);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: hsl(215 30% 70% / 0.11);
+}
+
+.muted {
+  color: var(--dim2);
+  font-size: 12.5px;
+  margin: 0 0 12px;
+  line-height: 1.7;
+}
+
+.row-input {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.row-input input,
+.row-input select {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: hsl(222 50% 7% / 0.6);
+  outline: none;
+  font-size: 13px;
+  transition: border-color 0.15s ease;
+}
+
+.row-input select {
+  flex: none;
+  width: 102px;
+}
+
+/* 「所属账号」下拉要放得下 `1002 · 白银区` 这种 label。
+   默认那 102px 是给周期（每日/每周）用的，套到账号上会把名字截成「1002 · 白…」。 */
+.row-input select.wide {
+  width: 178px;
+}
+
+.row-input input:focus,
+.row-input select:focus {
+  border-color: hsl(187 88% 62% / 0.5);
+}
+
+.search {
+  width: 100%;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: hsl(222 50% 7% / 0.6);
+  outline: none;
+  font-size: 13px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.list.dense {
+  max-height: 320px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding-right: 4px;
+}
+
+.list.dense::-webkit-scrollbar {
+  width: 7px;
+}
+
+.list.dense::-webkit-scrollbar-thumb {
+  background: hsl(215 30% 70% / 0.16);
+  border-radius: 99px;
+}
+
+.li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: hsl(222 50% 7% / 0.32);
+  border: 1px solid transparent;
+  transition: border-color 0.15s ease;
+}
+
+/* 「N 条记录」：定宽右对齐，让左侧按钮列在各行之间严格对齐 */
+.li-count {
+  flex: none;
+  width: 84px;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--dim2);
+  font-variant-numeric: tabular-nums;
+}
+
+.li:hover {
+  border-color: var(--line);
+}
+
+/* 区服账号缩进挂在通行证下面 */
+.li.sub {
+  margin-left: 18px;
+  position: relative;
+}
+
+.li.sub::before {
+  content: '';
+  position: absolute;
+  left: -11px;
+  top: -3px;
+  bottom: 50%;
+  width: 8px;
+  border-left: 1px solid hsl(215 30% 70% / 0.14);
+  border-bottom: 1px solid hsl(215 30% 70% / 0.14);
+  border-radius: 0 0 0 4px;
+}
+
+.pp-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 4px;
+}
+
+/* 通行证是"上一级"，给它一点自己的底，别和下面的区服行长得一样 */
+.pp-block > .li:first-child {
+  background: hsl(222 50% 7% / 0.5);
+  border-color: hsl(215 30% 70% / 0.07);
+}
+
+.pp-code-sm {
+  font-size: 12.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4px;
+}
+
+.li-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  font-size: 13px;
+}
+
+.li-meta {
+  font-size: 11px;
+  color: var(--dim2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 6px;
+  flex: none;
+}
+
+.tag.c-daily {
+  color: var(--cyan);
+  background: hsl(187 88% 62% / 0.12);
+}
+
+.tag.c-weekly {
+  color: var(--violet);
+  background: hsl(262 88% 74% / 0.14);
+}
+
+.tag.c-monthly {
+  color: var(--amber);
+  background: hsl(38 92% 64% / 0.13);
+}
+
+.tag.c-none {
+  color: var(--dim2);
+  background: hsl(215 30% 70% / 0.11);
+}
+
+.banner {
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+
+.banner.ok {
+  color: var(--green);
+  background: hsl(152 72% 45% / 0.1);
+  border: 1px solid hsl(152 72% 58% / 0.26);
+}
+
+.banner.bad {
+  color: var(--red);
+  background: hsl(355 84% 60% / 0.1);
+  border: 1px solid hsl(355 84% 68% / 0.28);
+}
+
+/* 悬浮提示：单次操作失败的告知，不打断当前页面。
+   不用 .banner 是因为 banner 在文档流里，会把它下面所有内容顶下去一下。 */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  max-width: min(560px, 90vw);
+  padding: 10px 16px;
+  border-radius: 11px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  z-index: 80;
+  cursor: pointer;
+  color: hsl(355 90% 82%);
+  background: hsl(355 46% 18% / 0.96);
+  border: 1px solid hsl(355 84% 68% / 0.38);
+  box-shadow: 0 14px 40px hsl(222 70% 2% / 0.5);
+  animation: toast-in 0.2s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.foot-note {
+  font-size: 11px;
+  color: var(--dim2);
+  text-align: center;
+  padding: 4px 0 10px;
+}
+
+/* ─────────── 弹窗 ─────────── */
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  background: hsl(222 60% 4% / 0.66);
+  display: grid;
+  place-items: center;
+  z-index: 50;
+  animation: fade 0.14s ease;
+}
+
+.modal {
+  width: min(430px, 92vw);
+  border-radius: 18px;
+  border: 1px solid hsl(215 30% 70% / 0.16);
+  background: linear-gradient(170deg, #182238, #0e1626);
+  padding: 20px 20px 16px;
+  box-shadow: 0 28px 70px hsl(222 70% 2% / 0.6);
+  animation: pop 0.16s ease;
+}
+
+.modal h3 {
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 750;
+}
+
+.modal label {
+  display: block;
+  margin-bottom: 12px;
+}
+
+.modal label span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--dim2);
+  margin-bottom: 5px;
+}
+
+.modal input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: hsl(222 50% 7% / 0.7);
+  outline: none;
+  font-size: 13px;
+}
+
+.modal input:focus,
+.modal select:focus {
+  border-color: hsl(187 88% 62% / 0.5);
+}
+
+/* select 必须和 input 长得一样：周期、所属账号都是 select，
+   只给 input 写样式会让这两种字段在同一个弹窗里一高一矮、一边有边一边没边。 */
+.modal select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: hsl(222 50% 7% / 0.7);
+  outline: none;
+  font-size: 13px;
+  color: var(--txt);
+  cursor: pointer;
+}
+
+/* 会产生不可逆影响的提示条（改周期会清历史勾选之类） */
+.hint-warn {
+  border: 1px solid hsl(38 92% 64% / 0.28);
+  background: hsl(38 92% 64% / 0.08);
+  color: hsl(38 92% 76%);
+  font-size: 11.5px;
+  line-height: 1.55;
+  padding: 8px 10px;
+  border-radius: 9px;
+  margin-bottom: 12px;
+}
+
+.hint-warn b {
+  color: hsl(38 96% 84%);
+  font-weight: 750;
+}
+
+/* 危险操作确定按钮：红底，和"保存"区分开，避免顺手确认删库 */
+.primary.danger-btn {
+  background: linear-gradient(135deg, hsl(355 76% 56%), hsl(355 84% 48%));
+  box-shadow: 0 4px 16px hsl(355 84% 50% / 0.28);
+}
+
+.primary.danger-btn:hover {
+  background: linear-gradient(135deg, hsl(355 80% 60%), hsl(355 86% 52%));
+}
+
+.form-err {
+  color: var(--red);
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.modal-ops {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+}
+
+/* ─────────── 底部导航 ─────────── */
+
+.tabs {
+  flex: none;
+  display: flex;
+  border-top: 1px solid var(--line);
+  background: hsl(222 50% 6% / 0.92);
+}
+
+.tabs button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--dim2);
+  padding: 10px 0 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  position: relative;
+  transition: color 0.16s ease;
+}
+
+.tabs button:hover {
+  color: var(--dim);
+}
+
+.tabs button.on {
+  color: var(--cyan);
+  font-weight: 750;
+}
+
+.tabs button.on::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 40px;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--cyan);
+  box-shadow: 0 0 12px hsl(187 88% 60% / 0.7);
+}
+
+.tab-ico {
+  font-size: 14px;
+  opacity: 0.9;
+}
+
+.dot {
+  position: absolute;
+  top: 7px;
+  margin-left: 2px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 800;
+  color: hsl(355 80% 12%);
+  background: var(--red);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 12px hsl(355 84% 60% / 0.5);
+}
+
+/* ─────────── 启动态 ─────────── */
+
+.boot,
+.boot-err {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  color: var(--dim);
+  gap: 10px;
+}
+
+.boot-err h2 {
+  margin: 0;
+  color: var(--txt);
+}
+
+.boot-err button {
+  justify-self: center;
+  border: 0;
+  padding: 8px 18px;
+  border-radius: 9px;
+  background: var(--cyan);
+  color: #04121a;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+/* ─────────── 窄窗适配 ─────────── */
+
+@media (max-width: 1020px) {
+  .rail {
+    width: 196px;
+  }
+
+  .hero-title {
+    font-size: 21px;
+  }
+
+  .body {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+}
